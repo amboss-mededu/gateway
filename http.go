@@ -135,7 +135,7 @@ func (g *Gateway) GraphQLHandler(w http.ResponseWriter, r *http.Request) {
 					response, _ = json.Marshal(formatErrors(err))
 				}
 			}
-			emitResponse(w, http.StatusBadRequest, string(response))
+			_ = emitResponse(w, http.StatusBadRequest, string(response))
 			return
 		}
 
@@ -154,7 +154,7 @@ func (g *Gateway) GraphQLHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// serialized the response
-	response, err := json.Marshal(finalResponse)
+	response, err := marshalTraced(r.Context(), finalResponse)
 	if err != nil {
 		// if we couldn't serialize the response then we're in internal error territory
 		statusCode = http.StatusInternalServerError
@@ -165,7 +165,7 @@ func (g *Gateway) GraphQLHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// send the result to the user
-	emitResponse(w, statusCode, string(response))
+	emitResponseTraced(r.Context(), w, statusCode, string(response))
 }
 
 func (g *Gateway) setResultFunc(opNum int, results []map[string]interface{}, opMutex *sync.Mutex) setResultFunc {
@@ -430,10 +430,11 @@ func injectFile(operations []*HTTPOperation, file graphql.Upload, paths []string
 	return nil
 }
 
-func emitResponse(w http.ResponseWriter, code int, response string) {
+func emitResponse(w http.ResponseWriter, code int, response string) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	fmt.Fprint(w, response)
+	_, err := fmt.Fprint(w, response)
+	return err
 }
 
 // PlaygroundHandler returns a combined UI and API http.HandlerFunc.
