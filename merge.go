@@ -576,6 +576,8 @@ func mergeOrderedDirectiveLists(a, b ast.DirectiveList) (ast.DirectiveList, erro
 // mergeUnorderedDirectiveLists merges unordered directive lists A and B by throwing away duplicates from B and appending the rest to A.
 //
 // Returns an error if a unique directive is detected that repeats a non-repeatable directive definition.
+// The exception is @deprecated: services word the reason for the same field or enum value differently,
+// so A's deprecation is kept and B's is thrown away, like the first declaration of a built-in directive.
 func mergeUnorderedDirectiveLists(a, b ast.DirectiveList) (ast.DirectiveList, error) {
 	var uniqueBDirectives ast.DirectiveList
 	for _, bDirective := range b {
@@ -592,6 +594,9 @@ func mergeUnorderedDirectiveLists(a, b ast.DirectiveList) (ast.DirectiveList, er
 		}
 		if isUnique {
 			if isRepeatedName && !bDirective.Definition.IsRepeatable {
+				if bDirective.Name == "deprecated" {
+					continue
+				}
 				return nil, fmt.Errorf("cannot merge unordered directives in '%s' and '%s': found unique, non-repeatable directive: %s", formatDirectives(a), formatDirectives(b), formatDirective(bDirective))
 			}
 			uniqueBDirectives = append(uniqueBDirectives, bDirective)

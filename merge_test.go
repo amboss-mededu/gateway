@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"iter"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1623,6 +1624,99 @@ func TestMergeSchema_builtInDirectiveArguments(t *testing.T) {
 			schema, err = testMergeSchemas(t, schema, tc.schema2)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectReasonType, schema.Directives["deprecated"].Arguments.ForName("reason").Type.String())
+		})
+	}
+}
+
+func TestMergeSchema_deprecatedReasons(t *testing.T) {
+	t.Parallel()
+	field := func(directive string) string {
+		return `type Query { article: String ` + directive + ` }`
+	}
+	enumValue := func(directive string) string {
+		return `enum Stage { DRAFT ` + directive + ` PUBLISHED }`
+	}
+	interfaceField := func(directive string) string {
+		return `interface Named { name: String ` + directive + ` }`
+	}
+	for _, tc := range []struct {
+		description      string
+		schemas          []string
+		typeName         string
+		elementName      string
+		expectDirectives string
+	}{
+		{
+			description:      "field with a different reason in each of three services keeps the first",
+			schemas:          []string{field(`@deprecated(reason: "one")`), field(`@deprecated(reason: "two")`), field(`@deprecated(reason: "three")`)},
+			typeName:         "Query",
+			elementName:      "article",
+			expectDirectives: `@deprecated(reason: "one")`,
+		},
+		{
+			description:      "field with a different reason in each of three services in reverse order keeps the first",
+			schemas:          []string{field(`@deprecated(reason: "three")`), field(`@deprecated(reason: "two")`), field(`@deprecated(reason: "one")`)},
+			typeName:         "Query",
+			elementName:      "article",
+			expectDirectives: `@deprecated(reason: "three")`,
+		},
+		{
+			description:      "enum value with different reasons keeps the first",
+			schemas:          []string{enumValue(`@deprecated(reason: "one")`), enumValue(`@deprecated(reason: "two")`)},
+			typeName:         "Stage",
+			elementName:      "DRAFT",
+			expectDirectives: `@deprecated(reason: "one")`,
+		},
+		{
+			description:      "interface field with different reasons keeps the first",
+			schemas:          []string{interfaceField(`@deprecated(reason: "one")`), interfaceField(`@deprecated(reason: "two")`)},
+			typeName:         "Named",
+			elementName:      "name",
+			expectDirectives: `@deprecated(reason: "one")`,
+		},
+		{
+			description:      "bare deprecation first keeps the bare one",
+			schemas:          []string{field(`@deprecated`), field(`@deprecated(reason: "two")`)},
+			typeName:         "Query",
+			elementName:      "article",
+			expectDirectives: `@deprecated`,
+		},
+		{
+			description:      "reason first keeps the reason over a later bare deprecation",
+			schemas:          []string{field(`@deprecated(reason: "one")`), field(`@deprecated`)},
+			typeName:         "Query",
+			elementName:      "article",
+			expectDirectives: `@deprecated(reason: "one")`,
+		},
+		{
+			description:      "same reason in both services is kept once",
+			schemas:          []string{field(`@deprecated(reason: "one")`), field(`@deprecated(reason: "one")`)},
+			typeName:         "Query",
+			elementName:      "article",
+			expectDirectives: `@deprecated(reason: "one")`,
+		},
+	} {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			var remoteSchemas []*graphql.RemoteSchema
+			for i, source := range tc.schemas {
+				schema, err := graphql.LoadSchema(source)
+				require.NoError(t, err)
+				remoteSchemas = append(remoteSchemas, &graphql.RemoteSchema{Schema: schema, URL: "url" + strconv.Itoa(i+1)})
+			}
+
+			gw, err := New(remoteSchemas)
+			require.NoError(t, err)
+
+			definition := gw.schema.Types[tc.typeName]
+			require.NotNil(t, definition)
+			var directives ast.DirectiveList
+			if definition.Kind == ast.Enum {
+				directives = definition.EnumValues.ForName(tc.elementName).Directives
+			} else {
+				directives = definition.Fields.ForName(tc.elementName).Directives
+			}
+			assert.Equal(t, tc.expectDirectives, formatDirectives(directives))
 		})
 	}
 }
