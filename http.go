@@ -124,19 +124,14 @@ func (g *Gateway) GraphQLHandler(w http.ResponseWriter, r *http.Request) {
 			g.preOperationHook(requestContext)
 		}
 
-		// Get the plan, and return a 400 if we can't get the plan
+		// An operation without a plan fails alone: returning here would drop the results of the other
+		// operations in the batch and cancel the ones already running, since they share r.Context().
 		plan, err := g.GetPlans(requestContext)
 		if err != nil {
-			response, err := json.Marshal(formatErrorsWithCode(nil, err, "GRAPHQL_VALIDATION_FAILED"))
-			if err != nil {
-				// if we couldn't serialize the response then we're in internal error territory
-				response, err = json.Marshal(formatErrors(err))
-				if err != nil {
-					response, _ = json.Marshal(formatErrors(err))
-				}
-			}
-			_ = emitResponse(w, http.StatusBadRequest, string(response))
-			return
+			statusCode = http.StatusBadRequest
+			results[opNum] = formatErrorsWithCode(nil, err, "GRAPHQL_VALIDATION_FAILED")
+
+			continue
 		}
 
 		opWg.Add(1)
