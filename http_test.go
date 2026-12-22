@@ -1061,7 +1061,7 @@ func TestGraphQLHandler_postBatchWithInvalidOperation(t *testing.T) {
 	gateway, err := New([]*graphql.RemoteSchema{
 		{Schema: schema, URL: "url"},
 	}, WithExecutor(ExecutorFunc(
-		func(ec *ExecutionContext) (map[string]interface{}, error) {
+		func(_ *ExecutionContext) (map[string]interface{}, error) {
 			// slow enough that the handler would return before it if it did not wait
 			time.Sleep(50 * time.Millisecond)
 			return map[string]interface{}{"queryA": "resultA"}, nil
