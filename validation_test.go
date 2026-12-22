@@ -130,7 +130,16 @@ func TestWithoutIntrospection_rejectsSchemaQueries(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, status)
 			var result resultWithErrors
-			require.NoError(t, json.Unmarshal([]byte(body), &result))
+			if strings.HasPrefix(test.body, "[") {
+				// a batch answers per operation: the regular one still runs, only the schema query fails
+				var results []resultWithErrors
+				require.NoError(t, json.Unmarshal([]byte(body), &results))
+				require.Len(t, results, 2)
+				assert.Empty(t, results[0].Errors)
+				result = results[1]
+			} else {
+				require.NoError(t, json.Unmarshal([]byte(body), &result))
+			}
 			require.Len(t, result.Errors, 1)
 			assert.Equal(t, "GRAPHQL_VALIDATION_FAILED", result.Errors[0].Extensions["code"])
 			assert.Contains(t, result.Errors[0].Message,

@@ -1049,6 +1049,58 @@ func TestGraphQLHandler_postBatchParallel(t *testing.T) {
 	}
 }
 
+func TestGraphQLHandler_postBatchWithInvalidOperation(t *testing.T) {
+	t.Parallel()
+	schema, err := graphql.LoadSchema(`
+		type Query {
+			queryA: String!
+		}
+	`)
+	assert.NoError(t, err)
+
+	gateway, err := New([]*graphql.RemoteSchema{
+		{Schema: schema, URL: "url"},
+	}, WithExecutor(ExecutorFunc(
+		func(_ *ExecutionContext) (map[string]interface{}, error) {
+			// slow enough that the handler would return before it if it did not wait
+			time.Sleep(50 * time.Millisecond)
+			return map[string]interface{}{"queryA": "resultA"}, nil
+		},
+	)))
+	if !assert.NoError(t, err) {
+		return
+	}
+
+	// the valid operation comes first, so it already runs when the second one fails validation
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", strings.NewReader(`[
+		{ "query": "query queryAOperation { queryA }" },
+		{ "query": "query unknownFieldOperation { unknownField }" }
+	]`))
+	responseRecorder := httptest.NewRecorder()
+
+	gateway.GraphQLHandler(responseRecorder, request)
+
+	response := responseRecorder.Result()
+	assert.Equal(t, http.StatusBadRequest, response.StatusCode)
+
+	body, err := io.ReadAll(response.Body)
+	assert.NoError(t, response.Body.Close())
+	if !assert.NoError(t, err) {
+		return
+	}
+
+	// one result per operation: the valid one keeps its data, only the invalid one carries the error
+	result := []map[string]interface{}{}
+	if !assert.NoError(t, json.Unmarshal(body, &result), string(body)) || !assert.Len(t, result, 2) {
+		return
+	}
+	assert.Nil(t, result[0]["errors"])
+	assert.Equal(t, map[string]interface{}{"queryA": "resultA"}, result[0]["data"])
+	if assert.NotNil(t, result[1]["errors"]) {
+		assert.Contains(t, string(body), "GRAPHQL_VALIDATION_FAILED")
+	}
+}
+
 func TestGraphQLHandler_postFilesWithError(t *testing.T) {
 	t.Parallel()
 	schema, err := graphql.LoadSchema(`
